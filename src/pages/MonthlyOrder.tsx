@@ -98,9 +98,10 @@ function clampQtyRange(min: number, max: number, prefer: "min" | "max"): { min: 
   return { min: a, max: b };
 }
 
-function shortVi(dateStr: string): string {
+function shortVi(dateStr: string | Date | null | undefined): string {
+  const fallback = typeof dateStr === "string" ? dateStr : "";
   const d = parseLocalDateKey(dateStr);
-  return isValid(d) ? formatDayMonth(d) : dateStr;
+  return isValid(d) ? formatDayMonth(d) : fallback;
 }
 
 const TITLE_STORAGE_PREFIX = "chiphi:monthly-order-title";

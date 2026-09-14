@@ -255,15 +255,15 @@ export default function OrderDetail() {
         .eq("user_id", catalogOwnerId)
         .order("name", { ascending: true }),
     ]);
-    let ingsRes = ings;
+    let ingsRes: PostgrestSingleResponse<any[]> = ings as PostgrestSingleResponse<any[]>;
     if (ings.error && /emoji/i.test(ings.error.message || "")) {
-      ingsRes = await supabase
+      ingsRes = (await supabase
         .from("order_ingredients")
         .select(
           "id, name, unit, category_id, subcategory, reference_price, quick_quantities, order_count",
         )
         .eq("user_id", catalogOwnerId)
-        .order("name", { ascending: true });
+        .order("name", { ascending: true })) as PostgrestSingleResponse<any[]>;
     }
     const nextCats = (cats.data as CatalogCategory[]) || [];
     setCatalogCats(nextCats);

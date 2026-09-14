@@ -46,7 +46,7 @@ import { foldCategoryName } from "@/lib/categoryVisuals";
 import { parseOrderText } from "@/lib/parseOrderText";
 
 const STALL_PAD_W = 280;
-const STALL_PAD_H = 390;
+const STALL_PAD_H = 350;
 const STALL_PAD_GAP = 10;
 const STALL_PAD_KEY =
   "keypad-key rounded-xl border border-border/60 bg-card py-2 text-base font-medium shadow-sm active:scale-95";
@@ -137,6 +137,7 @@ export default function OrderDetail() {
   const [numpadAnchor, setNumpadAnchor] = useState<StallPadAnchor | null>(null);
   const [numpadPos, setNumpadPos] = useState<StallPadPos | null>(null);
   const [numpadLast, setNumpadLast] = useState<LastOrderQty | null>(null);
+  const [numpadUnitOpen, setNumpadUnitOpen] = useState(false);
   const numpadTypingRef = useRef(false);
   /** Real DB id once the first ingredient was saved; null while UI-only draft. */
   const [orderId, setOrderId] = useState<string | null>(isNewSession ? null : routeId || null);
@@ -337,7 +338,9 @@ export default function OrderDetail() {
     if (!numpadIng) return null;
     const raw = numpadValue.trim();
     if (!raw) return null;
-    return numpadMode === "money" ? `${raw}k` : `${raw}${numpadUnit}`;
+    return numpadMode === "money"
+      ? { value: raw, unit: "k" }
+      : { value: raw, unit: numpadUnit };
   }, [numpadIng, numpadValue, numpadMode, numpadUnit]);
 
   const pickedLabel = useCallback(
@@ -350,7 +353,9 @@ export default function OrderDetail() {
       if (idx == null) return null;
       const row = items[idx];
       if (!row) return null;
-      return row.order_mode === "money" ? `${row.money_amount}k` : `${row.quantity}${row.unit}`;
+      return row.order_mode === "money"
+        ? { value: row.money_amount || "", unit: "k" }
+        : { value: row.quantity || "", unit: row.unit };
     },
     [addedByName, items, numpadIng, liveNumpadLabel],
   );
@@ -361,6 +366,7 @@ export default function OrderDetail() {
     setNumpadAnchor(null);
     setNumpadPos(null);
     setNumpadLast(null);
+    setNumpadUnitOpen(false);
     numpadTypingRef.current = false;
   }, []);
 
@@ -467,6 +473,7 @@ export default function OrderDetail() {
         setNumpadValue("");
       }
       numpadTypingRef.current = false;
+      setNumpadUnitOpen(false);
     },
     [catalog, items, user, commitPadDraft, closeNumpad],
   );
@@ -557,20 +564,15 @@ export default function OrderDetail() {
   const numpadUnitChoices = useMemo(() => {
     if (!numpadIng) return [] as string[];
     const base = numpadIng.unit || "kg";
-    const extras = base === "kg" ? ["k"] : ["kg", "k"];
-    return [base, ...extras.filter(u => u !== base)];
+    const common = ["kg", "g", "bó", "bịch", "hộp", "chai", "gói", "cái", "lạng", "trái", "quả", "củ", "thùng", "túi"];
+    const ordered = [base, ...common.filter(u => u !== base), "k"];
+    return Array.from(new Set(ordered));
   }, [numpadIng]);
 
-  const cycleNumpadUnit = () => {
-    if (numpadUnit === "k") {
-      setNumpadUnit(numpadIng?.unit || "kg");
-      setNumpadMode("measure");
-      return;
-    }
-    const idx = numpadUnitChoices.indexOf(numpadUnit);
-    const next = idx >= 0 && idx + 1 < numpadUnitChoices.length ? numpadUnitChoices[idx + 1] : "k";
-    setNumpadUnit(next);
-    setNumpadMode(next === "k" ? "money" : "measure");
+  const pickNumpadUnit = (unit: string) => {
+    setNumpadUnit(unit);
+    setNumpadMode(unit === "k" ? "money" : "measure");
+    setNumpadUnitOpen(false);
   };
 
   const applyLastQty = () => {
@@ -603,12 +605,18 @@ export default function OrderDetail() {
   useEffect(() => {
     if (!numpadIng) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") closeNumpad();
+      if (e.key === "Escape") {
+        if (numpadUnitOpen) {
+          setNumpadUnitOpen(false);
+          return;
+        }
+        closeNumpad();
+      }
       if (e.key === "Enter") confirmNumpad();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [numpadIng, closeNumpad, numpadValue, numpadMode, numpadUnit]);
+  }, [numpadIng, closeNumpad, numpadValue, numpadMode, numpadUnit, numpadUnitOpen]);
 
   const deleteNumpadItem = () => {
     if (!numpadIng) return;
@@ -1317,41 +1325,92 @@ export default function OrderDetail() {
               </button>
             </div>
 
-            {numpadLast ? (
-              <div className="mx-3 mb-1.5">
+            <div
+              className={`mx-3 grid items-center gap-1.5 ${
+                numpadLast ? "grid-cols-[minmax(0,7fr)_minmax(0,3fr)]" : "grid-cols-1"
+              }`}
+            >
+              <div
+                className={`relative flex h-[2.1rem] min-w-0 items-stretch gap-1 rounded-xl border bg-muted/30 px-1.5 py-0.5 text-lg font-semibold tabular-nums${
+                  numpadValue ? " pad-value-preview" : ""
+                }`}
+              >
+                <span className="flex min-w-0 shrink items-center truncate px-1">
+                  {numpadValue !== "" ? (
+                    numpadValue
+                  ) : (
+                    <span className="text-xs font-medium text-muted-foreground/40">—</span>
+                  )}
+                </span>
+                <div className="relative flex shrink-0 items-stretch">
+                  <button
+                    type="button"
+                    onClick={() => setNumpadUnitOpen(open => !open)}
+                    aria-expanded={numpadUnitOpen}
+                    aria-haspopup="listbox"
+                    className="inline-flex items-center rounded-lg border border-primary/30 bg-primary/10 px-2 text-xs font-medium leading-none text-primary hover:bg-primary/15"
+                  >
+                    {numpadUnit === "k" ? "k · 000₫" : numpadUnit}
+                    <span className="ml-0.5 translate-y-px opacity-60" aria-hidden>
+                      ▾
+                    </span>
+                  </button>
+                  {numpadUnitOpen ? (
+                    <>
+                      <button
+                        type="button"
+                        aria-label="Đóng đơn vị"
+                        className="fixed inset-0 z-[60]"
+                        onClick={() => setNumpadUnitOpen(false)}
+                      />
+                      <ul
+                        role="listbox"
+                        aria-label="Đơn vị"
+                        className="absolute left-0 top-[calc(100%+6px)] z-[70] max-h-44 w-[7.5rem] overflow-y-auto rounded-xl border bg-card py-1 shadow-[0_8px_24px_-10px_rgba(0,0,0,0.28)]"
+                      >
+                        {numpadUnitChoices.map(u => (
+                          <li key={u}>
+                            <button
+                              type="button"
+                              role="option"
+                              aria-selected={numpadUnit === u}
+                              onClick={() => pickNumpadUnit(u)}
+                              className={`flex w-full px-3 py-1.5 text-left text-sm ${
+                                numpadUnit === u
+                                  ? "bg-primary/10 font-medium text-primary"
+                                  : "hover:bg-muted"
+                              }`}
+                            >
+                              {u === "k" ? "k · 000₫" : u}
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    </>
+                  ) : null}
+                </div>
+                <span className="min-w-0 flex-1" aria-hidden />
+                {numpadValue !== "" ? (
+                  <button
+                    type="button"
+                    onClick={numpadClear}
+                    className="inline-flex aspect-square shrink-0 items-center justify-center self-stretch rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
+                    aria-label="Xóa số"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                ) : null}
+              </div>
+              {numpadLast ? (
                 <button
                   type="button"
                   onClick={applyLastQty}
-                  className="dat-si-pad__freq flex w-full items-center justify-between gap-2 rounded-xl border border-primary/25 bg-primary/8 px-3 py-2 text-left active:scale-[0.98]"
+                  className="dat-si-pad__freq flex h-[2.1rem] min-w-0 items-center justify-center rounded-xl border border-primary/25 bg-primary/10 px-1.5 text-xs font-semibold tabular-nums text-primary active:scale-[0.97]"
                   aria-label={`Dùng lại ${formatLastOrderQty(numpadLast)}`}
                 >
-                  <span className="text-[10px] uppercase tracking-[0.14em] text-muted-foreground">Hay dùng</span>
-                  <span className="font-display text-sm font-semibold tabular-nums text-primary">
-                    {formatLastOrderQty(numpadLast)}
-                  </span>
+                  <span className="truncate">{formatLastOrderQty(numpadLast)}</span>
                 </button>
-              </div>
-            ) : null}
-
-            <div
-              className={`relative mx-3 flex h-12 items-center justify-between gap-2 overflow-hidden rounded-xl border bg-muted/30 px-3 text-xl font-bold tabular-nums${
-                numpadValue ? " pad-value-preview" : ""
-              }`}
-            >
-              <span className="min-w-0 truncate">
-                {numpadValue !== "" ? (
-                  numpadMode === "money" ? `${numpadValue}k` : `${numpadValue}${numpadUnit}`
-                ) : (
-                  <span className="text-sm font-medium text-muted-foreground/40">— trống —</span>
-                )}
-              </span>
-              <button
-                type="button"
-                onClick={cycleNumpadUnit}
-                className="shrink-0 rounded-full border border-primary/30 bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary hover:bg-primary/15"
-              >
-                {numpadUnit === "k" ? "k · 000₫" : numpadUnit}
-              </button>
+              ) : null}
             </div>
 
             <div className="grid grid-cols-3 gap-1.5 p-3 pb-2">

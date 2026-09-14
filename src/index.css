@@ -1947,12 +1947,25 @@
   }
 
   .dat-si-call {
-    flex: 0 1 8.5rem;
+    position: relative;
+    flex: 0 1 11rem;
+  }
+
+  .dat-si-call__icon {
+    pointer-events: none;
+    position: absolute;
+    left: 0;
+    top: 50%;
+    height: 0.85rem;
+    width: 0.85rem;
+    transform: translateY(-50%);
+    color: hsl(var(--muted-foreground) / 0.75);
   }
 
   .dat-si-call__input {
     width: 100%;
     height: 1.85rem;
+    padding-left: 1.15rem;
     border: 0;
     border-bottom: 1px dashed hsl(25 16% 70%);
     background: transparent;
@@ -2060,45 +2073,19 @@
       background-color 180ms ease;
   }
 
-  .dat-si-crate__top {
+  .dat-si-crate__head {
     display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.25rem;
-  }
-
-  .dat-si-crate__emoji {
-    flex-shrink: 0;
-    font-size: 1.05rem;
-    line-height: 1;
-    filter: saturate(0.92);
-  }
-
-  .dat-si-crate__mark {
-    display: inline-flex;
-    align-items: center;
+    align-items: flex-start;
     gap: 0.28rem;
     min-width: 0;
   }
 
-  .dat-si-crate__qty {
-    font-size: 0.72rem;
-    font-weight: 750;
-    letter-spacing: -0.02em;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .dat-si-crate__unit {
-    font-size: 0.62rem;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-    color: hsl(var(--muted-foreground));
-  }
-
-  .dat-si-crate__dot {
-    height: 0.38rem;
-    width: 0.38rem;
-    border-radius: 999px;
+  .dat-si-crate__emoji {
+    flex-shrink: 0;
+    margin-top: 0.08rem;
+    font-size: 1.05rem;
+    line-height: 1;
+    filter: saturate(0.92);
   }
 
   .dat-si-crate__name {
@@ -2107,11 +2094,60 @@
     -webkit-line-clamp: 2;
     line-clamp: 2;
     overflow: hidden;
-    margin-top: 0.2rem;
+    min-width: 0;
+    flex: 1 1 auto;
     font-size: 0.86rem;
     font-weight: 650;
     line-height: 1.15;
     letter-spacing: -0.02em;
+    text-align: left;
+  }
+
+  .dat-si-crate__dot {
+    flex-shrink: 0;
+    margin-top: 0.2rem;
+    height: 0.38rem;
+    width: 0.38rem;
+    border-radius: 999px;
+  }
+
+  .dat-si-crate__foot {
+    display: flex;
+    justify-content: flex-end;
+    align-items: flex-end;
+    margin-top: auto;
+    min-height: 1.35rem;
+  }
+
+  .dat-si-crate__qty {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 0.12rem;
+    line-height: 1;
+    text-align: right;
+  }
+
+  .dat-si-crate__qty-num {
+    font-size: 1.44rem;
+    font-weight: 500;
+    letter-spacing: -0.03em;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .dat-si-crate__qty-unit {
+    font-size: 0.62rem;
+    font-weight: 500;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    opacity: 0.72;
+  }
+
+  .dat-si-crate__unit {
+    font-size: 0.62rem;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: hsl(var(--muted-foreground));
+    text-align: right;
   }
 
   .dat-si-dots {

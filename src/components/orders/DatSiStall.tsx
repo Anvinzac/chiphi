@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Search } from "lucide-react";
 import { aisleMeta, aisleWalkIndex, searchAisleMeta, type AisleMeta } from "@/lib/orderAisles";
 import { resolveIngredientEmoji } from "@/lib/ingredientEmoji";
 
@@ -17,7 +18,7 @@ interface Props {
   searching: boolean;
   search: string;
   onSearch: (q: string) => void;
-  pickedLabel: (name: string) => string | null;
+  pickedLabel: (name: string) => { value: string; unit: string } | null;
   /** Ingredient currently open on the popover numpad — live qty preview. */
   activeName?: string | null;
   frequentDot: (name: string) => string | null;
@@ -159,11 +160,12 @@ export default function DatSiStall({
           </span>
         </p>
         <label className="dat-si-call">
-          <span className="sr-only">Gọi sạp</span>
+          <span className="sr-only">Tìm nguyên liệu</span>
+          <Search className="dat-si-call__icon" aria-hidden strokeWidth={2} />
           <input
             value={search}
             onChange={e => onSearch(e.target.value)}
-            placeholder="Gọi sạp…"
+            placeholder="Tìm nguyên liệu…"
             className="dat-si-call__input"
             autoComplete="off"
             autoCorrect="off"
@@ -200,20 +202,26 @@ export default function DatSiStall({
                     aria-pressed={picked}
                     aria-expanded={isActive}
                   >
-                    <span className="dat-si-crate__top">
-                      <span className="dat-si-crate__mark">
-                        <span className="dat-si-crate__emoji" aria-hidden>
-                          {emoji}
-                        </span>
-                        {qty ? (
-                          <span className={`dat-si-crate__qty${isActive ? " dat-si-crate__qty--live" : ""}`}>{qty}</span>
-                        ) : (
-                          <span className="dat-si-crate__unit">{ing.unit}</span>
-                        )}
+                    <span className="dat-si-crate__head">
+                      <span className="dat-si-crate__emoji" aria-hidden>
+                        {emoji}
                       </span>
+                      <span className="dat-si-crate__name">{ing.name}</span>
                       {dot ? <span className={`dat-si-crate__dot ${dot}`} aria-hidden /> : null}
                     </span>
-                    <span className="dat-si-crate__name">{ing.name}</span>
+                    <span className="dat-si-crate__foot">
+                      {qty ? (
+                        <span
+                          className={`dat-si-crate__qty${isActive ? " dat-si-crate__qty--live" : ""}`}
+                          aria-label={`${qty.value}${qty.unit}`}
+                        >
+                          <span className="dat-si-crate__qty-num">{qty.value}</span>
+                          <span className="dat-si-crate__qty-unit">{qty.unit}</span>
+                        </span>
+                      ) : (
+                        <span className="dat-si-crate__unit">{ing.unit}</span>
+                      )}
+                    </span>
                   </button>
                 );
               })}

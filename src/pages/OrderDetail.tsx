@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { PostgrestSingleResponse } from "@supabase/supabase-js";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ArrowLeft, ClipboardPaste, Copy, Delete, QrCode, Send, Store, X } from "lucide-react";
 import DatSiStall, { type StallIngredient } from "@/components/orders/DatSiStall";

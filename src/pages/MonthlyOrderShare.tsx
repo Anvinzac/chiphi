@@ -25,9 +25,10 @@ import { parseLocalDateKey } from "@/lib/localDate";
 import { formatDayMonth } from "@/lib/formatDateVi";
 import { useLocalToday } from "@/hooks/useLocalToday";
 
-function shortVi(dateStr: string): string {
+function shortVi(dateStr: string | Date | null | undefined): string {
+  const fallback = typeof dateStr === "string" ? dateStr : "";
   const d = parseLocalDateKey(dateStr);
-  return isValid(d) ? formatDayMonth(d) : dateStr;
+  return isValid(d) ? formatDayMonth(d) : fallback;
 }
 
 const UNIT_PRICE_NUM_CLASS =

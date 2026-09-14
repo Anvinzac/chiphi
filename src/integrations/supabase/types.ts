@@ -379,6 +379,27 @@ export type Database = {
           },
         ]
       }
+      kitchen_accounts: {
+        Row: {
+          admin_user_id: string
+          created_at: string
+          kitchen_user_id: string
+          label: string | null
+        }
+        Insert: {
+          admin_user_id: string
+          created_at?: string
+          kitchen_user_id: string
+          label?: string | null
+        }
+        Update: {
+          admin_user_id?: string
+          created_at?: string
+          kitchen_user_id?: string
+          label?: string | null
+        }
+        Relationships: []
+      }
       monthly_orders: {
         Row: {
           category_key: string
@@ -600,6 +621,9 @@ export type Database = {
           include_deduction: boolean
           include_shipping: boolean
           mgmt_id: string | null
+          review_note: string | null
+          reviewed_at: string | null
+          reviewed_by: string | null
           share_token: string
           shipping_fee: number
           status: string
@@ -617,6 +641,9 @@ export type Database = {
           include_deduction?: boolean
           include_shipping?: boolean
           mgmt_id?: string | null
+          review_note?: string | null
+          reviewed_at?: string | null
+          reviewed_by?: string | null
           share_token: string
           shipping_fee?: number
           status?: string
@@ -634,6 +661,9 @@ export type Database = {
           include_deduction?: boolean
           include_shipping?: boolean
           mgmt_id?: string | null
+          review_note?: string | null
+          reviewed_at?: string | null
+          reviewed_by?: string | null
           share_token?: string
           shipping_fee?: number
           status?: string
@@ -1019,6 +1049,16 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      admin_for_kitchen: { Args: { p_kitchen: string }; Returns: string }
+      approve_order: {
+        Args: {
+          p_amounts?: Json
+          p_note?: string
+          p_order_id: string
+          p_supplier_id?: string
+        }
+        Returns: string
+      }
       delete_shared_order_alternate: {
         Args: { p_item_id: string; p_token: string }
         Returns: undefined
@@ -1088,6 +1128,26 @@ export type Database = {
       }
       is_enrolled_admin_device: {
         Args: { p_device_id: string }
+        Returns: boolean
+      }
+      kitchen_ids_for_admin: { Args: { p_admin: string }; Returns: string[] }
+      list_pending_orders: {
+        Args: never
+        Returns: {
+          customer_name: string
+          item_count: number
+          items: Json
+          order_id: string
+          submitted_at: string
+          title: string
+        }[]
+      }
+      reject_order: {
+        Args: { p_note?: string; p_order_id: string }
+        Returns: boolean
+      }
+      submit_order_for_approval: {
+        Args: { p_order_id: string }
         Returns: boolean
       }
       touch_admin_device: {

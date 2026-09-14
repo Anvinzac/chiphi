@@ -494,6 +494,7 @@ export type Database = {
         Row: {
           category_id: string
           created_at: string
+          emoji: string | null
           id: string
           name: string
           order_count: number
@@ -508,6 +509,7 @@ export type Database = {
         Insert: {
           category_id: string
           created_at?: string
+          emoji?: string | null
           id?: string
           name: string
           order_count?: number
@@ -522,6 +524,7 @@ export type Database = {
         Update: {
           category_id?: string
           created_at?: string
+          emoji?: string | null
           id?: string
           name?: string
           order_count?: number

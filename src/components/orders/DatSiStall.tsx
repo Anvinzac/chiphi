@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { aisleMeta, aisleWalkIndex, searchAisleMeta, type AisleMeta } from "@/lib/orderAisles";
+import { resolveIngredientEmoji } from "@/lib/ingredientEmoji";
 
 export type StallIngredient = {
   id: string;
   name: string;
   unit: string;
   subcategory: string | null;
+  emoji?: string | null;
 };
 
 type Aisle = AisleMeta & { ings: StallIngredient[] };
@@ -16,8 +18,10 @@ interface Props {
   search: string;
   onSearch: (q: string) => void;
   pickedLabel: (name: string) => string | null;
+  /** Ingredient currently open on the popover numpad — live qty preview. */
+  activeName?: string | null;
   frequentDot: (name: string) => string | null;
-  onPick: (ing: StallIngredient) => void;
+  onPick: (ing: StallIngredient, el: HTMLButtonElement) => void;
 }
 
 const TILE_MIN = 72;
@@ -47,6 +51,7 @@ export default function DatSiStall({
   search,
   onSearch,
   pickedLabel,
+  activeName = null,
   frequentDot,
   onPick,
 }: Props) {
@@ -54,8 +59,10 @@ export default function DatSiStall({
   const [aisleIdx, setAisleIdx] = useState(0);
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(8);
+  const [cols, setCols] = useState(2);
   const boardRef = useRef<HTMLDivElement>(null);
   const pagerRef = useRef<HTMLDivElement>(null);
+  const activeFold = activeName?.trim().toLowerCase() || null;
 
   useEffect(() => {
     setAisleIdx(0);
@@ -69,9 +76,10 @@ export default function DatSiStall({
       const w = el.clientWidth;
       const h = el.clientHeight;
       if (w <= 0 || h <= 0) return;
-      const cols = w >= 420 ? 3 : 2;
+      const nextCols = w >= 420 ? 3 : 2;
       const rows = Math.max(2, Math.floor((h + GAP) / (TILE_MIN + GAP)));
-      setPageSize(cols * rows);
+      setCols(nextCols);
+      setPageSize(nextCols * rows);
     };
     measure();
     const ro = new ResizeObserver(measure);
@@ -163,7 +171,7 @@ export default function DatSiStall({
         </label>
       </div>
 
-      <div ref={boardRef} className="dat-si-board">
+      <div ref={boardRef} className={`dat-si-board${activeFold ? " dat-si-board--above-pad" : ""}`}>
         <div
           ref={pagerRef}
           className="dat-si-pager"
@@ -173,25 +181,36 @@ export default function DatSiStall({
         >
           {pages.map((tray, pageIdx) => (
             <div key={`${aisle.key}-${pageIdx}`} className="dat-si-tray">
-              {tray.map(ing => {
+              {tray.map((ing, trayIdx) => {
                 const qty = pickedLabel(ing.name);
-                const picked = Boolean(qty);
+                const isActive = activeFold === ing.name.trim().toLowerCase();
+                const picked = Boolean(qty) || isActive;
                 const dot = frequentDot(ing.name);
+                const col = trayIdx % cols;
+                const emoji = resolveIngredientEmoji(ing.emoji, ing.name, ing.subcategory);
                 return (
                   <button
                     key={ing.id}
                     type="button"
-                    onClick={() => onPick(ing)}
-                    className={`dat-si-crate${picked ? " dat-si-crate--in" : ""}`}
+                    data-stall-crate
+                    data-stall-col={col}
+                    onClick={e => onPick(ing, e.currentTarget)}
+                    className={`dat-si-crate${picked ? " dat-si-crate--in" : ""}${isActive ? " dat-si-crate--live" : ""}`}
                     style={{ background: picked ? aisle.fill : undefined, color: picked ? aisle.ink : undefined }}
                     aria-pressed={picked}
+                    aria-expanded={isActive}
                   >
                     <span className="dat-si-crate__top">
-                      {qty ? (
-                        <span className="dat-si-crate__qty">{qty}</span>
-                      ) : (
-                        <span className="dat-si-crate__unit">{ing.unit}</span>
-                      )}
+                      <span className="dat-si-crate__mark">
+                        <span className="dat-si-crate__emoji" aria-hidden>
+                          {emoji}
+                        </span>
+                        {qty ? (
+                          <span className={`dat-si-crate__qty${isActive ? " dat-si-crate__qty--live" : ""}`}>{qty}</span>
+                        ) : (
+                          <span className="dat-si-crate__unit">{ing.unit}</span>
+                        )}
+                      </span>
                       {dot ? <span className={`dat-si-crate__dot ${dot}`} aria-hidden /> : null}
                     </span>
                     <span className="dat-si-crate__name">{ing.name}</span>

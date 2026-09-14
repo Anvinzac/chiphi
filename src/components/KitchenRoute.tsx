@@ -8,8 +8,11 @@ import { isKitchenAccount } from "@/lib/kitchenAccount";
  * order. Monthly grids stay admin-only, and the kitchen has no expense, salary,
  * or admin data of its own.
  */
+const KITCHEN_ALLOWLIST = ["/auth", "/pantry"];
+
 function isKitchenPath(path: string): boolean {
   if (path === "/orders") return true;
+  if (KITCHEN_ALLOWLIST.some(prefix => path === prefix)) return true;
   // /orders/:id — but not /orders/monthly
   const rest = path.startsWith("/orders/") ? path.slice("/orders/".length) : "";
   return rest.length > 0 && !rest.includes("/") && rest !== "monthly";

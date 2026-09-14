@@ -3,6 +3,11 @@ import { Plus, Trash2, Download } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { importOrderCatalogFromSeed } from "@/lib/importOrderCatalog";
+import {
+  INGREDIENT_EMOJI_CHOICES,
+  defaultIngredientEmoji,
+  resolveIngredientEmoji,
+} from "@/lib/ingredientEmoji";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
@@ -23,6 +28,7 @@ type OrderIngredient = {
   reference_price: number | null;
   category_id: string;
   source_key: string | null;
+  emoji: string | null;
 };
 
 interface Props {
@@ -44,6 +50,7 @@ export default function OrderCatalogAdmin({ userId, mode }: Props) {
   const [newIngCat, setNewIngCat] = useState("");
   const [newIngPrice, setNewIngPrice] = useState("");
   const [newIngSub, setNewIngSub] = useState("");
+  const [newIngEmoji, setNewIngEmoji] = useState("");
   const [editingIngId, setEditingIngId] = useState<string | null>(null);
   const [editIng, setEditIng] = useState({
     name: "",
@@ -51,6 +58,7 @@ export default function OrderCatalogAdmin({ userId, mode }: Props) {
     subcategory: "",
     reference_price: "",
     category_id: "",
+    emoji: "",
   });
 
   const load = useCallback(async () => {
@@ -63,13 +71,21 @@ export default function OrderCatalogAdmin({ userId, mode }: Props) {
         .order("sort_order", { ascending: true }),
       supabase
         .from("order_ingredients")
-        .select("id, name, unit, subcategory, reference_price, category_id, source_key")
+        .select("id, name, unit, subcategory, reference_price, category_id, source_key, emoji")
         .eq("user_id", userId)
         .order("name", { ascending: true }),
     ]);
     if (c.error) toast.error(c.error.message);
     else setCategories((c.data as OrderCategory[]) || []);
-    if (i.error) toast.error(i.error.message);
+    if (i.error && /emoji/i.test(i.error.message || "")) {
+      const retry = await supabase
+        .from("order_ingredients")
+        .select("id, name, unit, subcategory, reference_price, category_id, source_key")
+        .eq("user_id", userId)
+        .order("name", { ascending: true });
+      if (retry.error) toast.error(retry.error.message);
+      else setIngredients(((retry.data || []) as OrderIngredient[]).map(r => ({ ...r, emoji: null })));
+    } else if (i.error) toast.error(i.error.message);
     else setIngredients((i.data as OrderIngredient[]) || []);
     setLoading(false);
   }, [userId]);
@@ -155,6 +171,8 @@ export default function OrderCatalogAdmin({ userId, mode }: Props) {
       toast.error("Cần tên và danh mục");
       return;
     }
+    const sub = newIngSub.trim() || null;
+    const emoji = newIngEmoji.trim() || defaultIngredientEmoji(name, sub);
     const { data, error } = await supabase
       .from("order_ingredients")
       .insert({
@@ -162,10 +180,11 @@ export default function OrderCatalogAdmin({ userId, mode }: Props) {
         category_id,
         name,
         unit: newIngUnit || "kg",
-        subcategory: newIngSub.trim() || null,
+        subcategory: sub,
         reference_price: newIngPrice === "" ? null : Number(newIngPrice) || 0,
+        emoji,
       })
-      .select("id, name, unit, subcategory, reference_price, category_id, source_key")
+      .select("id, name, unit, subcategory, reference_price, category_id, source_key, emoji")
       .single();
     if (error) {
       toast.error(error.message);
@@ -175,6 +194,7 @@ export default function OrderCatalogAdmin({ userId, mode }: Props) {
     setNewIngName("");
     setNewIngPrice("");
     setNewIngSub("");
+    setNewIngEmoji("");
   };
 
   const startEditIngredient = (ing: OrderIngredient) => {
@@ -185,16 +205,21 @@ export default function OrderCatalogAdmin({ userId, mode }: Props) {
       subcategory: ing.subcategory || "",
       reference_price: ing.reference_price == null ? "" : String(ing.reference_price),
       category_id: ing.category_id,
+      emoji: ing.emoji || "",
     });
   };
 
   const saveIngredient = async (id: string) => {
+    const name = editIng.name.trim();
+    const subcategory = editIng.subcategory.trim() || null;
+    const emojiRaw = editIng.emoji.trim();
     const payload = {
-      name: editIng.name.trim(),
+      name,
       unit: editIng.unit.trim() || "kg",
-      subcategory: editIng.subcategory.trim() || null,
+      subcategory,
       reference_price: editIng.reference_price === "" ? null : Number(editIng.reference_price) || 0,
       category_id: editIng.category_id,
+      emoji: emojiRaw || defaultIngredientEmoji(name, subcategory),
       updated_at: new Date().toISOString(),
     };
     if (!payload.name || !payload.category_id) {
@@ -203,7 +228,11 @@ export default function OrderCatalogAdmin({ userId, mode }: Props) {
     }
     const { error } = await supabase.from("order_ingredients").update(payload).eq("id", id);
     if (error) {
-      toast.error(error.message);
+      toast.error(
+        /emoji/i.test(error.message)
+          ? "Chưa có cột emoji — chạy migration order_ingredient_emoji trước"
+          : error.message,
+      );
       return;
     }
     setIngredients(prev =>
@@ -226,6 +255,59 @@ export default function OrderCatalogAdmin({ userId, mode }: Props) {
   if (loading) {
     return <p className="text-sm text-muted-foreground">Đang tải…</p>;
   }
+
+  const renderEmojiField = (
+    value: string,
+    name: string,
+    subcategory: string,
+    onChange: (emoji: string) => void,
+  ) => {
+    const preview = resolveIngredientEmoji(value, name || "?", subcategory || null);
+    return (
+      <div className="space-y-1.5 rounded-lg border border-border/50 bg-muted/20 p-2">
+        <div className="flex items-center gap-2">
+          <span
+            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border bg-card text-xl"
+            aria-hidden
+          >
+            {preview}
+          </span>
+          <Input
+            value={value}
+            onChange={e => onChange(e.target.value)}
+            placeholder="Emoji"
+            className="h-9"
+            maxLength={8}
+            aria-label="Emoji nguyên liệu"
+          />
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="shrink-0 px-2 text-xs"
+            onClick={() => onChange(defaultIngredientEmoji(name || "?", subcategory || null))}
+          >
+            Gợi ý
+          </Button>
+        </div>
+        <div className="flex max-h-24 flex-wrap gap-1 overflow-y-auto">
+          {INGREDIENT_EMOJI_CHOICES.map(em => (
+            <button
+              key={em}
+              type="button"
+              onClick={() => onChange(em)}
+              className={`inline-flex h-8 w-8 items-center justify-center rounded-md text-base ${
+                value === em ? "bg-primary/15 ring-1 ring-primary/40" : "hover:bg-muted"
+              }`}
+              aria-label={`Chọn ${em}`}
+            >
+              {em}
+            </button>
+          ))}
+        </div>
+      </div>
+    );
+  };
 
   return (
     <div className="space-y-4">
@@ -361,6 +443,7 @@ export default function OrderCatalogAdmin({ userId, mode }: Props) {
             placeholder="Phân nhóm (tuỳ chọn)"
             className="h-8 text-xs"
           />
+          {renderEmojiField(newIngEmoji, newIngName, newIngSub, setNewIngEmoji)}
 
           <ul className="max-h-[28rem] space-y-1.5 overflow-y-auto">
             {filteredIngredients.map(ing => (
@@ -407,6 +490,9 @@ export default function OrderCatalogAdmin({ userId, mode }: Props) {
                       placeholder="Phân nhóm"
                       className="h-8 text-xs"
                     />
+                    {renderEmojiField(editIng.emoji, editIng.name, editIng.subcategory, emoji =>
+                      setEditIng(p => ({ ...p, emoji })),
+                    )}
                     <div className="flex gap-2">
                       <Button type="button" size="sm" onClick={() => saveIngredient(ing.id)}>
                         Lưu
@@ -418,6 +504,15 @@ export default function OrderCatalogAdmin({ userId, mode }: Props) {
                   </div>
                 ) : (
                   <div className="flex items-start gap-2">
+                    <button
+                      type="button"
+                      className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border bg-muted/30 text-lg"
+                      onClick={() => startEditIngredient(ing)}
+                      aria-label={`Đổi emoji ${ing.name}`}
+                      title="Đổi emoji"
+                    >
+                      {resolveIngredientEmoji(ing.emoji, ing.name, ing.subcategory)}
+                    </button>
                     <button
                       type="button"
                       className="min-w-0 flex-1 text-left"

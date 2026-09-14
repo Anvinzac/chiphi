@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useLaggedSnapshot } from "@/hooks/useLaggedSnapshot";
+import { useLocalToday } from "@/hooks/useLocalToday";
 import SnapshotBanner from "@/components/SnapshotBanner";
 import {
   importOrderCatalogFromSeed,
@@ -196,7 +197,7 @@ export default function Orders() {
 
   const kitchen = isKitchenAccount(user?.email);
 
-  const todayStr = format(new Date(), "yyyy-MM-dd");
+  const todayStr = useLocalToday();
 
   const load = useCallback(async () => {
     if (!user) return;
@@ -534,6 +535,13 @@ export default function Orders() {
           />
         )}
       </div>
+
+      <Link
+        to="/pantry"
+        className="order-pantry-fab inline-flex items-center gap-1 rounded-full border border-border/60 bg-card px-3 py-1.5 text-xs shadow-sm hover:border-primary/30"
+      >
+        Pantry
+      </Link>
 
       <button
         type="button"

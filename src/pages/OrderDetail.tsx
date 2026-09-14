@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { ArrowLeft, ClipboardPaste, Copy, QrCode, Send, Store } from "lucide-react";
-import DatSiStall from "@/components/orders/DatSiStall";
+import { ArrowLeft, ClipboardPaste, Copy, Delete, QrCode, Send, Store, X } from "lucide-react";
+import DatSiStall, { type StallIngredient } from "@/components/orders/DatSiStall";
 import { QRCodeSVG } from "qrcode.react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
@@ -17,6 +17,12 @@ import {
   frequentIngredientDotClass,
   topFrequentNamesForCategory,
 } from "@/lib/frequentOrderIngredients";
+import {
+  formatLastOrderQty,
+  getLastOrderQty,
+  setLastOrderQty,
+  type LastOrderQty,
+} from "@/lib/orderIngredientLastQty";
 import { format } from "date-fns";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -37,6 +43,27 @@ import { customerNameFromUser, formatOrderDay, orderIdentityLine } from "@/lib/o
 import { isKitchenAccount, resolveCatalogOwnerId } from "@/lib/kitchenAccount";
 import { foldCategoryName } from "@/lib/categoryVisuals";
 import { parseOrderText } from "@/lib/parseOrderText";
+
+const STALL_PAD_W = 280;
+const STALL_PAD_H = 390;
+const STALL_PAD_GAP = 10;
+const STALL_PAD_KEY =
+  "keypad-key rounded-xl border border-border/60 bg-card py-2 text-base font-medium shadow-sm active:scale-95";
+const STALL_PAD_MUTED =
+  "keypad-key rounded-xl border border-border/60 bg-muted/40 py-2 text-xs font-medium text-muted-foreground active:scale-95";
+
+type StallPadAnchor = {
+  rect: DOMRect;
+  col: number;
+  columns: number;
+};
+
+type StallPadPos = {
+  top: number;
+  left: number;
+  arrow: "top" | "bottom" | "left" | "right";
+  arrowOffset: number;
+};
 
 type OrderItemDraft = {
   id?: string;
@@ -60,6 +87,7 @@ type CatalogIngredient = {
   reference_price: number | null;
   quick_quantities: number[];
   order_count?: number;
+  emoji?: string | null;
 };
 
 type CatalogCategory = {
@@ -105,6 +133,9 @@ export default function OrderDetail() {
   const [numpadValue, setNumpadValue] = useState("");
   const [numpadMode, setNumpadMode] = useState<OrderMode>("measure");
   const [numpadUnit, setNumpadUnit] = useState("kg");
+  const [numpadAnchor, setNumpadAnchor] = useState<StallPadAnchor | null>(null);
+  const [numpadPos, setNumpadPos] = useState<StallPadPos | null>(null);
+  const [numpadLast, setNumpadLast] = useState<LastOrderQty | null>(null);
   const numpadTypingRef = useRef(false);
   /** Real DB id once the first ingredient was saved; null while UI-only draft. */
   const [orderId, setOrderId] = useState<string | null>(isNewSession ? null : routeId || null);
@@ -219,17 +250,28 @@ export default function OrderDetail() {
       supabase
         .from("order_ingredients")
         .select(
-          "id, name, unit, category_id, subcategory, reference_price, quick_quantities, order_count",
+          "id, name, unit, category_id, subcategory, reference_price, quick_quantities, order_count, emoji",
         )
         .eq("user_id", catalogOwnerId)
         .order("name", { ascending: true }),
     ]);
+    let ingsRes = ings;
+    if (ings.error && /emoji/i.test(ings.error.message || "")) {
+      ingsRes = await supabase
+        .from("order_ingredients")
+        .select(
+          "id, name, unit, category_id, subcategory, reference_price, quick_quantities, order_count",
+        )
+        .eq("user_id", catalogOwnerId)
+        .order("name", { ascending: true });
+    }
     const nextCats = (cats.data as CatalogCategory[]) || [];
     setCatalogCats(nextCats);
-    if (ings.data) {
+    if (ingsRes.data) {
       setCatalog(
-        (ings.data as any[]).map(r => ({
+        (ingsRes.data as any[]).map(r => ({
           ...r,
+          emoji: r.emoji ?? null,
           order_count: typeof r.order_count === "number" ? r.order_count : 0,
           quick_quantities: Array.isArray(r.quick_quantities) ? r.quick_quantities : [],
         })),
@@ -290,43 +332,202 @@ export default function OrderDetail() {
     });
   }, [catalog, lockedCatId, ingSearch]);
 
+  const liveNumpadLabel = useMemo(() => {
+    if (!numpadIng) return null;
+    const raw = numpadValue.trim();
+    if (!raw) return null;
+    return numpadMode === "money" ? `${raw}k` : `${raw}${numpadUnit}`;
+  }, [numpadIng, numpadValue, numpadMode, numpadUnit]);
+
   const pickedLabel = useCallback(
     (name: string) => {
+      if (numpadIng && name.trim().toLowerCase() === numpadIng.name.trim().toLowerCase()) {
+        // Live draft wins while the pad is open (clearing empties the crate too).
+        return liveNumpadLabel;
+      }
       const idx = addedByName.get(name.trim().toLowerCase());
       if (idx == null) return null;
       const row = items[idx];
       if (!row) return null;
       return row.order_mode === "money" ? `${row.money_amount}k` : `${row.quantity}${row.unit}`;
     },
-    [addedByName, items],
+    [addedByName, items, numpadIng, liveNumpadLabel],
   );
-
-  const openNumpadFor = useCallback((ing: CatalogIngredient) => {
-    const existing = items.find(r => r.name.trim().toLowerCase() === ing.name.trim().toLowerCase());
-    if (existing) {
-      setNumpadIng(ing);
-      setNumpadMode(existing.order_mode || "measure");
-      if (existing.order_mode === "money") {
-        setNumpadUnit("k");
-        setNumpadValue(existing.money_amount ?? "");
-      } else {
-        setNumpadUnit(existing.unit || ing.unit || "kg");
-        setNumpadValue(existing.quantity ?? "");
-      }
-    } else {
-      setNumpadIng(ing);
-      setNumpadMode("measure");
-      setNumpadUnit(ing.unit || "kg");
-      setNumpadValue("");
-    }
-    numpadTypingRef.current = false;
-  }, [items]);
 
   const closeNumpad = useCallback(() => {
     setNumpadIng(null);
     setNumpadValue("");
+    setNumpadAnchor(null);
+    setNumpadPos(null);
+    setNumpadLast(null);
     numpadTypingRef.current = false;
   }, []);
+
+  const padDraftRef = useRef({
+    ing: null as CatalogIngredient | null,
+    value: "",
+    mode: "measure" as OrderMode,
+    unit: "kg",
+  });
+  padDraftRef.current = { ing: numpadIng, value: numpadValue, mode: numpadMode, unit: numpadUnit };
+
+  const appendPastedLine = (draft: OrderItemDraft) => {
+    const line = draftLine(draft);
+    setPasteFromStall(true);
+    setPasteText(prev => (prev.trim() ? `${prev.trimEnd()}\n${line}` : line));
+  };
+
+  /** Persist a positive qty draft. Empty drafts are ignored (Xóa / Lưu trống still delete). */
+  const commitPadDraft = useCallback(
+    (
+      ing: CatalogIngredient,
+      rawIn: string,
+      mode: OrderMode,
+      unit: string,
+    ) => {
+      const raw = rawIn.trim();
+      if (!raw || Number(raw) <= 0) return false;
+      const draft: OrderItemDraft = {
+        name: ing.name,
+        quantity: mode === "measure" ? raw : "",
+        unit: mode === "measure" ? unit : ing.unit || "kg",
+        sort_order: 0,
+        catalog_id: ing.id,
+        reference_price: ing.reference_price,
+        order_mode: mode,
+        money_amount: mode === "money" ? raw : "",
+        notice: "",
+      };
+      const key = ing.name.trim().toLowerCase();
+      setItems(prev => {
+        const existsIdx = prev.findIndex(r => r.name.trim().toLowerCase() === key);
+        const next =
+          existsIdx >= 0
+            ? prev.map((r, i) => (i === existsIdx ? { ...r, ...draft, id: r.id, sort_order: i } : r))
+            : [...prev, { ...draft, sort_order: prev.length }];
+        queueMicrotask(() => syncItemsSideEffects(next));
+        return next;
+      });
+      if (user) {
+        setLastOrderQty(user.id, ing.name, {
+          value: raw,
+          unit: mode === "money" ? "k" : unit,
+          mode,
+        });
+      }
+      appendPastedLine(draft);
+      return true;
+    },
+    // syncItemsSideEffects / appendPastedLine close over latest setters
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [user],
+  );
+
+  /** Outside tap / jump to next crate — save if typed, never delete on empty. */
+  const saveNumpadOnOutside = useCallback(() => {
+    const { ing, value, mode, unit } = padDraftRef.current;
+    if (ing) commitPadDraft(ing, value, mode, unit);
+    closeNumpad();
+  }, [commitPadDraft, closeNumpad]);
+
+  const openNumpadFor = useCallback(
+    (ing: StallIngredient | CatalogIngredient, el: HTMLButtonElement) => {
+      const full = catalog.find(c => c.id === ing.id) || (ing as CatalogIngredient);
+      const prev = padDraftRef.current.ing;
+      if (prev) {
+        const same = prev.name.trim().toLowerCase() === full.name.trim().toLowerCase();
+        commitPadDraft(prev, padDraftRef.current.value, padDraftRef.current.mode, padDraftRef.current.unit);
+        if (same) {
+          closeNumpad();
+          return;
+        }
+      }
+
+      const existing = items.find(r => r.name.trim().toLowerCase() === full.name.trim().toLowerCase());
+      const rect = el.getBoundingClientRect();
+      const col = Number(el.dataset.stallCol || "0");
+      const columns = window.innerWidth >= 420 ? 3 : 2;
+      setNumpadAnchor({ rect, col, columns });
+      setNumpadLast(user ? getLastOrderQty(user.id, full.name) : null);
+      if (existing) {
+        setNumpadIng(full);
+        setNumpadMode(existing.order_mode || "measure");
+        if (existing.order_mode === "money") {
+          setNumpadUnit("k");
+          setNumpadValue(existing.money_amount ?? "");
+        } else {
+          setNumpadUnit(existing.unit || full.unit || "kg");
+          setNumpadValue(existing.quantity ?? "");
+        }
+      } else {
+        setNumpadIng(full);
+        setNumpadMode("measure");
+        setNumpadUnit(full.unit || "kg");
+        setNumpadValue("");
+      }
+      numpadTypingRef.current = false;
+    },
+    [catalog, items, user, commitPadDraft, closeNumpad],
+  );
+
+  useEffect(() => {
+    if (!numpadIng || !numpadAnchor) {
+      setNumpadPos(null);
+      return;
+    }
+    const compute = () => {
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const rect = numpadAnchor.rect;
+      const preferBelow = rect.top + rect.height / 2 < vh * 0.42;
+      let top: number;
+      let left: number;
+      let arrow: StallPadPos["arrow"];
+      let arrowOffset: number;
+
+      if (preferBelow) {
+        left = rect.left + rect.width / 2 - STALL_PAD_W / 2;
+        left = Math.max(8, Math.min(left, vw - STALL_PAD_W - 8));
+        top = rect.bottom + STALL_PAD_GAP;
+        if (top + STALL_PAD_H > vh - 8) {
+          top = rect.top - STALL_PAD_H - STALL_PAD_GAP;
+          arrow = "bottom";
+        } else {
+          arrow = "top";
+        }
+        top = Math.max(8, Math.min(top, vh - STALL_PAD_H - 8));
+        arrowOffset = rect.left + rect.width / 2 - left;
+        arrowOffset = Math.max(12, Math.min(STALL_PAD_W - 12, arrowOffset));
+      } else {
+        // Sideways for lower crates so the cell stays visible
+        const showRight = numpadAnchor.col < numpadAnchor.columns / 2;
+        top = rect.top + rect.height / 2 - STALL_PAD_H / 2;
+        top = Math.max(8, Math.min(top, vh - STALL_PAD_H - 8));
+        if (showRight) {
+          left = rect.right + STALL_PAD_GAP;
+          if (left + STALL_PAD_W > vw - 8) left = rect.left - STALL_PAD_W - STALL_PAD_GAP;
+          arrow = left >= rect.right ? "left" : "right";
+        } else {
+          left = rect.left - STALL_PAD_W - STALL_PAD_GAP;
+          if (left < 8) left = rect.right + STALL_PAD_GAP;
+          arrow = left <= rect.left - STALL_PAD_W ? "right" : "left";
+        }
+        left = Math.max(8, Math.min(left, vw - STALL_PAD_W - 8));
+        arrowOffset = rect.top + rect.height / 2 - top;
+        arrowOffset = Math.max(12, Math.min(STALL_PAD_H - 12, arrowOffset));
+      }
+      setNumpadPos({ top, left, arrow, arrowOffset });
+    };
+    compute();
+    const onResize = () => compute();
+    const onScroll = () => saveNumpadOnOutside();
+    window.addEventListener("resize", onResize);
+    window.addEventListener("scroll", onScroll, true);
+    return () => {
+      window.removeEventListener("resize", onResize);
+      window.removeEventListener("scroll", onScroll, true);
+    };
+  }, [numpadIng, numpadAnchor, saveNumpadOnOutside]);
 
   const numpadDigit = (d: string) => {
     const fresh = !numpadTypingRef.current;
@@ -371,10 +572,12 @@ export default function OrderDetail() {
     setNumpadMode(next === "k" ? "money" : "measure");
   };
 
-  const appendPastedLine = (draft: OrderItemDraft) => {
-    const line = draftLine(draft);
-    setPasteFromStall(true);
-    setPasteText(prev => (prev.trim() ? `${prev.trimEnd()}\n${line}` : line));
+  const applyLastQty = () => {
+    if (!numpadLast) return;
+    setNumpadValue(numpadLast.value);
+    setNumpadUnit(numpadLast.mode === "money" ? "k" : numpadLast.unit);
+    setNumpadMode(numpadLast.mode);
+    numpadTypingRef.current = false;
   };
 
   const confirmNumpad = () => {
@@ -392,33 +595,30 @@ export default function OrderDetail() {
       closeNumpad();
       return;
     }
-    const draft: OrderItemDraft = {
-      name: numpadIng.name,
-      quantity: numpadMode === "measure" ? raw : "",
-      unit: numpadMode === "measure" ? numpadUnit : numpadIng.unit || "kg",
-      sort_order: 0,
-      catalog_id: numpadIng.id,
-      reference_price: numpadIng.reference_price,
-      order_mode: numpadMode,
-      money_amount: numpadMode === "money" ? raw : "",
-      notice: "",
+    commitPadDraft(numpadIng, raw, numpadMode, numpadUnit);
+    closeNumpad();
+  };
+
+  useEffect(() => {
+    if (!numpadIng) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") closeNumpad();
+      if (e.key === "Enter") confirmNumpad();
     };
-    const key = numpadIng.name.trim().toLowerCase();
-    const existsIdx = items.findIndex(r => r.name.trim().toLowerCase() === key);
-    if (existsIdx >= 0) {
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [numpadIng, closeNumpad, numpadValue, numpadMode, numpadUnit]);
+
+  const deleteNumpadItem = () => {
+    if (!numpadIng) return;
+    const idx = items.findIndex(r => r.name.trim().toLowerCase() === numpadIng.name.trim().toLowerCase());
+    if (idx >= 0) {
       setItems(prev => {
-        const next = prev.map((r, i) => i === existsIdx ? { ...r, ...draft, id: r.id, sort_order: i } : r);
-        queueMicrotask(() => syncItemsSideEffects(next));
-        return next;
-      });
-    } else {
-      setItems(prev => {
-        const next = [...prev, { ...draft, sort_order: prev.length }];
+        const next = prev.filter((_, i) => i !== idx).map((r, i) => ({ ...r, sort_order: i }));
         queueMicrotask(() => syncItemsSideEffects(next));
         return next;
       });
     }
-    appendPastedLine(draft);
     closeNumpad();
   };
 
@@ -724,10 +924,7 @@ export default function OrderDetail() {
     }
   };
 
-  const numpadTitle = useMemo(() => {
-    if (!numpadIng) return "";
-    return numpadIng.name;
-  }, [numpadIng]);
+  const numpadTitle = numpadIng?.name || "";
 
   const runImport = async () => {
     if (!user || importing) return;
@@ -1037,6 +1234,7 @@ export default function OrderDetail() {
             search={ingSearch}
             onSearch={setIngSearch}
             pickedLabel={pickedLabel}
+            activeName={numpadIng?.name ?? null}
             frequentDot={name => frequentIngredientDotClass(name, topFrequentNames)}
             onPick={openNumpadFor}
           />
@@ -1078,38 +1276,131 @@ export default function OrderDetail() {
         </div>
       </div>
 
-      <Dialog open={numpadIng != null} onOpenChange={open => { if (!open) closeNumpad(); }}>
-        <DialogContent className="max-w-[92vw] rounded-xl sm:max-w-sm" aria-describedby={undefined}>
-          <DialogHeader>
-            <DialogTitle className="font-display">{numpadTitle}</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-3">
-            <div className="flex items-center justify-between rounded-xl border border-border/60 bg-muted/30 px-3 py-2">
-              <span className="text-sm tabular-nums font-medium">{numpadValue || "—"}</span>
+      {numpadIng && numpadPos ? (
+        <>
+          <button
+            type="button"
+            aria-label="Lưu và đóng"
+            onClick={saveNumpadOnOutside}
+            className="fixed inset-0 z-40 bg-black/10"
+          />
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Số lượng ${numpadTitle}`}
+            className="dat-si-pad fixed z-50 flex w-[280px] flex-col rounded-2xl border bg-card shadow-[0_8px_30px_-8px_rgba(0,0,0,0.22)]"
+            style={{ top: numpadPos.top, left: numpadPos.left }}
+          >
+            <div
+              aria-hidden
+              className="absolute h-3 w-3 rotate-45 bg-card"
+              style={
+                numpadPos.arrow === "top"
+                  ? { top: -6, left: numpadPos.arrowOffset - 6 }
+                  : numpadPos.arrow === "bottom"
+                    ? { bottom: -6, left: numpadPos.arrowOffset - 6 }
+                    : numpadPos.arrow === "left"
+                      ? { left: -6, top: numpadPos.arrowOffset - 6 }
+                      : { right: -6, top: numpadPos.arrowOffset - 6 }
+              }
+            />
+            <div className="flex items-center justify-between px-3 pb-1 pt-3">
+              <span className="min-w-0 truncate font-display text-sm font-semibold">{numpadTitle}</span>
+              <button
+                type="button"
+                onClick={closeNumpad}
+                className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
+                aria-label="Đóng"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+
+            {numpadLast ? (
+              <div className="mx-3 mb-1.5">
+                <button
+                  type="button"
+                  onClick={applyLastQty}
+                  className="dat-si-pad__freq flex w-full items-center justify-between gap-2 rounded-xl border border-primary/25 bg-primary/8 px-3 py-2 text-left active:scale-[0.98]"
+                  aria-label={`Dùng lại ${formatLastOrderQty(numpadLast)}`}
+                >
+                  <span className="text-[10px] uppercase tracking-[0.14em] text-muted-foreground">Hay dùng</span>
+                  <span className="font-display text-sm font-semibold tabular-nums text-primary">
+                    {formatLastOrderQty(numpadLast)}
+                  </span>
+                </button>
+              </div>
+            ) : null}
+
+            <div
+              className={`relative mx-3 flex h-12 items-center justify-between gap-2 overflow-hidden rounded-xl border bg-muted/30 px-3 text-xl font-bold tabular-nums${
+                numpadValue ? " pad-value-preview" : ""
+              }`}
+            >
+              <span className="min-w-0 truncate">
+                {numpadValue !== "" ? (
+                  numpadMode === "money" ? `${numpadValue}k` : `${numpadValue}${numpadUnit}`
+                ) : (
+                  <span className="text-sm font-medium text-muted-foreground/40">— trống —</span>
+                )}
+              </span>
               <button
                 type="button"
                 onClick={cycleNumpadUnit}
-                className="rounded-full border border-primary/30 bg-primary/10 px-3 py-1 text-xs font-medium text-primary hover:bg-primary/15"
+                className="shrink-0 rounded-full border border-primary/30 bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary hover:bg-primary/15"
               >
                 {numpadUnit === "k" ? "k · 000₫" : numpadUnit}
               </button>
             </div>
-            <div className="grid grid-cols-3 gap-2">
-              {["1","2","3","4","5","6","7","8","9"].map(d => (
-                <button key={d} type="button" onClick={() => numpadDigit(d)} className="h-12 rounded-xl border border-border/60 bg-card text-lg font-medium shadow-sm active:scale-95">{d}</button>
+
+            <div className="grid grid-cols-3 gap-1.5 p-3 pb-2">
+              {["1", "2", "3", "4", "5", "6", "7", "8", "9"].map(d => (
+                <button
+                  key={d}
+                  type="button"
+                  onClick={() => numpadDigit(d)}
+                  className={STALL_PAD_KEY}
+                  style={{ minHeight: "2.5rem" }}
+                >
+                  {d}
+                </button>
               ))}
-              <button type="button" onClick={numpadClear} className="h-12 rounded-xl border border-border/60 bg-muted/40 text-sm font-medium active:scale-95">C</button>
-              <button type="button" onClick={() => numpadDigit("0")} className="h-12 rounded-xl border border-border/60 bg-card text-lg font-medium shadow-sm active:scale-95">0</button>
-              <button type="button" onClick={numpadBackspace} className="h-12 rounded-xl border border-border/60 bg-muted/40 text-sm font-medium active:scale-95">⌫</button>
+              <button type="button" onClick={numpadClear} className={STALL_PAD_MUTED} style={{ minHeight: "2.5rem" }}>
+                C
+              </button>
+              <button
+                type="button"
+                onClick={() => numpadDigit("0")}
+                className={STALL_PAD_KEY}
+                style={{ minHeight: "2.5rem" }}
+              >
+                0
+              </button>
+              <button
+                type="button"
+                onClick={numpadBackspace}
+                className={STALL_PAD_MUTED}
+                style={{ minHeight: "2.5rem" }}
+                aria-label="Xóa"
+              >
+                <Delete className="mx-auto h-4 w-4" />
+              </button>
             </div>
-            <div className="flex gap-2">
-              <Button type="button" variant="outline" className="flex-1" onClick={closeNumpad}>Hủy</Button>
-              <Button type="button" variant="outline" className="flex-1" onClick={() => { if (!numpadIng) return; const idx = items.findIndex(r => r.name.trim().toLowerCase() === numpadIng.name.trim().toLowerCase()); if (idx >= 0) { setItems(prev => { const next = prev.filter((_, i) => i !== idx).map((r,i)=>({...r, sort_order:i})); queueMicrotask(()=>syncItemsSideEffects(next)); return next; }); } closeNumpad(); }}>Xóa</Button>
-              <Button type="button" className="flex-1" onClick={confirmNumpad}>Lưu</Button>
+
+            <div className="flex gap-2 px-3 pb-3">
+              <Button type="button" variant="outline" className="flex-1" onClick={closeNumpad}>
+                Hủy
+              </Button>
+              <Button type="button" variant="outline" className="flex-1" onClick={deleteNumpadItem}>
+                Xóa
+              </Button>
+              <Button type="button" className="flex-1" onClick={confirmNumpad}>
+                Lưu
+              </Button>
             </div>
           </div>
-        </DialogContent>
-      </Dialog>
+        </>
+      ) : null}
 
       <Dialog
         open={shareOpen}

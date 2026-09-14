@@ -138,19 +138,28 @@ async function importOrderCatalogFromSeedOnce(userId: string): Promise<{
 
   const { data: existingIngs, error: fetchIngErr } = await supabase
     .from("order_ingredients")
-    .select("id, source_key, category_id")
+    .select("id, source_key, category_id, emoji")
     .eq("user_id", userId);
   if (fetchIngErr) throw fetchIngErr;
 
   const ingIdByKey = new Map<string, string>();
+  const ingEmojiByKey = new Map<string, string | null>();
   for (const row of existingIngs || []) {
-    if (row.source_key) ingIdByKey.set(row.source_key, row.id);
+    if (row.source_key) {
+      ingIdByKey.set(row.source_key, row.id);
+      ingEmojiByKey.set(row.source_key, (row as { emoji?: string | null }).emoji ?? null);
+    }
   }
 
   let ingredientCount = 0;
   for (const ing of seed.ingredients) {
     const category_id = catByKey.get(ing.category_key);
     if (!category_id) throw new Error(`Missing category ${ing.category_key}`);
+
+    const seedEmoji =
+      typeof (ing as { emoji?: string }).emoji === "string"
+        ? (ing as { emoji: string }).emoji.trim()
+        : "";
 
     const payload = {
       category_id,
@@ -164,14 +173,20 @@ async function importOrderCatalogFromSeedOnce(userId: string): Promise<{
 
     const existingId = ingIdByKey.get(ing.source_key);
     if (existingId) {
+      const existingEmoji = (ingEmojiByKey.get(ing.source_key) || "").trim();
+      const updatePayload =
+        !existingEmoji && seedEmoji
+          ? { ...payload, emoji: seedEmoji }
+          : payload;
       const { error } = await supabase
         .from("order_ingredients")
-        .update(payload)
+        .update(updatePayload)
         .eq("id", existingId);
       if (error) throw error;
     } else {
       const { error } = await supabase.from("order_ingredients").insert({
         ...payload,
+        emoji: seedEmoji || null,
         user_id: userId,
         source_key: ing.source_key,
       });

@@ -17,6 +17,7 @@ import Reminders from "./pages/Reminders";
 import Orders from "./pages/Orders";
 import OrderDetail from "./pages/OrderDetail";
 import MonthlyOrder from "./pages/MonthlyOrder";
+import Pantry from "./pages/Pantry";
 import MonthlyOrderShare from "./pages/MonthlyOrderShare";
 import SalaryStaff from "./pages/SalaryStaff";
 import SupplierOrder from "./pages/SupplierOrder";
@@ -62,6 +63,7 @@ const AppRoutes = () => (
     <Route path="/vendors" element={<ProtectedRoute><Vendors /></ProtectedRoute>} />
     <Route path="/reminders" element={<ProtectedRoute><Reminders /></ProtectedRoute>} />
     <Route path="/salary" element={<ProtectedRoute><SalaryStaff /></ProtectedRoute>} />
+    <Route path="/pantry" element={<ProtectedRoute><Pantry /></ProtectedRoute>} />
     <Route path="/orders/monthly" element={<ProtectedRoute><MonthlyOrder /></ProtectedRoute>} />
     <Route path="/orders" element={<ProtectedRoute><Orders /></ProtectedRoute>} />
     <Route path="/orders/:id" element={<ProtectedRoute><OrderDetail /></ProtectedRoute>} />

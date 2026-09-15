@@ -1,4 +1,8 @@
-/** Split large purchases across N accounting kỳ; post installments on day-of-month. */
+/** Split large purchases across N accounting kỳ; post one installment per kỳ. */
+
+import { addDays, differenceInCalendarDays, format } from "date-fns";
+import { getPeriodBounds, getPeriodOffsetForDate } from "@/lib/expensePeriod";
+import { parseLocalDateKey } from "@/lib/localDate";
 
 export const SPAN_PRESETS = [
   { key: "3m", label: "3 tháng", periods: 3 },
@@ -23,6 +27,10 @@ export function clampDayOfMonth(year: number, monthIndex: number, day: number): 
   return Math.min(Math.max(1, day), last);
 }
 
+function parseIsoLocal(isoDate: string): Date {
+  return parseLocalDateKey(isoDate);
+}
+
 /** Advance one calendar month, preserving day-of-month when possible. */
 export function addMonthsKeepingDom(isoDate: string, dayOfMonth: number, months = 1): string {
   const [y, m] = isoDate.split("-").map(Number);
@@ -33,6 +41,31 @@ export function addMonthsKeepingDom(isoDate: string, dayOfMonth: number, months 
   const mm = String(d.getMonth() + 1).padStart(2, "0");
   const dd = String(d.getDate()).padStart(2, "0");
   return `${yy}-${mm}-${dd}`;
+}
+
+/**
+ * Advance `periods` accounting kỳ, keeping the same day-offset within the kỳ
+ * (clamped when the target kỳ is shorter). Guarantees one installment per kỳ.
+ */
+export function addAccountingPeriods(isoDate: string, periods = 1): string {
+  const date = parseIsoLocal(isoDate);
+  const offset = getPeriodOffsetForDate(date);
+  const { start } = getPeriodBounds(offset);
+  const dayOffset = differenceInCalendarDays(date, start);
+  const target = getPeriodBounds(offset + periods);
+  const targetLen = differenceInCalendarDays(target.end, target.start) + 1;
+  const clamped = Math.min(Math.max(0, dayOffset), targetLen - 1);
+  return format(addDays(target.start, clamped), "yyyy-MM-dd");
+}
+
+/** Due dates for a span of `periodCount` kỳ starting on `firstDate` (inclusive). */
+export function spanDueDates(firstDate: string, periodCount: number): string[] {
+  const n = Math.max(2, Math.floor(periodCount));
+  const dates = [firstDate];
+  for (let i = 1; i < n; i += 1) {
+    dates.push(addAccountingPeriods(firstDate, i));
+  }
+  return dates;
 }
 
 export function dayOfMonthFromIso(isoDate: string): number {

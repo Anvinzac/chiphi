@@ -1,6 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import {
-  addMonthsKeepingDom,
+  addAccountingPeriods,
   dayOfMonthFromIso,
   formatSpanFractionLabel,
   splitAmountAcrossPeriods,
@@ -49,7 +49,6 @@ export async function createExpenseSpan(args: {
   if (firstAmount <= 0) return null;
 
   const dayOfMonth = dayOfMonthFromIso(args.firstDate);
-  const nextDue = addMonthsKeepingDom(args.firstDate, dayOfMonth, 1);
 
   const { data: span, error: spanErr } = await supabase
     .from("expense_spans")
@@ -157,9 +156,7 @@ async function postSpanInstallment(args: {
 
   const posted = index;
   const done = posted >= span.period_count;
-  const nextDue = done
-    ? dueDate
-    : addMonthsKeepingDom(dueDate, span.day_of_month, 1);
+  const nextDue = done ? dueDate : addAccountingPeriods(dueDate, 1);
 
   const { error: updErr } = await supabase
     .from("expense_spans")
